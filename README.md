@@ -1,12 +1,12 @@
 # Grpo-longhorizon
 
-从头复现 GRPO (Group Relative Policy Optimization) 在长视界多工具对话智能体上的训练流程。
+GRPO (Group Relative Policy Optimization) 在长视界多工具对话智能体上的训练流程和奖励设计,尽可能作消融实验。
 
 ## 目标
 
 - 在 tau-bench airline 基准上训练 Qwen2.5-7B-Instruct 作为多工具对话智能体
 - 使用 veRL 框架 + vLLM 推理引擎 + Qwen2.5-72B-Instruct-AWQ 作为用户模拟器
-- 从 vanilla GRPO baseline 出发, 逐步引入改进 (Turn-Discount, LATA, PRM-Lite)
+- 从 vanilla GRPO baseline 出发, 逐步引入改进格式奖励、过程奖励、冗余惩罚、幻觉惩罚等
 
 ## 硬件要求
 
