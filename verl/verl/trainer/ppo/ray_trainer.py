@@ -251,6 +251,10 @@ def compute_advantage(
             adv_kwargs["index"] = data.non_tensor_batch["uid"]
         if "reward_baselines" in data.batch:  # optional
             adv_kwargs["reward_baselines"] = data.batch["reward_baselines"]
+        if "think_mask" in data.batch:  # think-weighted GRPO
+            adv_kwargs["think_mask"] = data.batch["think_mask"]
+        if hasattr(config, 'think_weight'):
+            adv_kwargs["think_weight"] = config.think_weight
 
         # calculate advantage estimator
         advantages, returns = adv_estimator_fn(**adv_kwargs)
@@ -836,6 +840,27 @@ class RayPPOTrainer:
                 config=self.config, worker_group=self.actor_rollout_wg, rm_wg=self.rm_wg
             )
 
+        # Exp 5: Hint System with Curriculum
+        # When a group of rollouts all fail, generate hints from 72B user model.
+        # Hints are injected as [HINT] system messages with linear curriculum decay.
+        self.hint_generator = None
+        self.hint_curriculum = None
+        if getattr(self.config.algorithm, "hint_system", None) and self.config.algorithm.hint_system.get("enable"):
+            from src.envs.hint_generator import HintGenerator, CurriculumScheduler
+
+            hint_cfg = self.config.algorithm.hint_system
+            self.hint_curriculum = CurriculumScheduler(
+                total_steps=hint_cfg.get("total_steps", 300),
+                start_prob=1.0,
+                end_prob=0.0,
+            )
+            gen_cfg = hint_cfg.get("generator", {})
+            self.hint_generator = HintGenerator(
+                base_url=gen_cfg.get("base_url", "http://localhost:8001/v1"),
+                model=gen_cfg.get("model", "Qwen/Qwen2.5-72B-Instruct-AWQ"),
+            )
+            logger.info("[HintSystem] HintGenerator + CurriculumScheduler initialized")
+
     def _save_checkpoint(self):
         from verl.utils.fs import local_mkdir_safe
 
@@ -1098,6 +1123,20 @@ class RayPPOTrainer:
                 with marked_timer("step", timing_raw):
                     # generate a batch
                     with marked_timer("gen", timing_raw, color="red"):
+                        # Exp 5: Inject hints into interaction_kwargs before generation
+                        if self.hint_generator is not None and self.hint_curriculum is not None:
+                            extra_infos = gen_batch_output.non_tensor_batch.get("extra_info", None)
+                            if extra_infos is not None:
+                                for i, ei in enumerate(extra_infos):
+                                    if isinstance(ei, dict) and "interaction_kwargs" in ei:
+                                        task_id = ei["interaction_kwargs"].get("task_id")
+                                        if task_id is not None:
+                                            hint = self.hint_generator.get_hint(int(task_id))
+                                            if hint and self.hint_curriculum.should_include_hint():
+                                                ei["interaction_kwargs"]["hint_text"] = hint
+                                            else:
+                                                ei["interaction_kwargs"].pop("hint_text", None)
+
                         if not self.async_rollout_mode:
                             gen_batch_output = self.actor_rollout_wg.generate_sequences(gen_batch_output)
                         else:
@@ -1227,6 +1266,44 @@ class RayPPOTrainer:
 
                         if reward_extra_infos_dict:
                             batch.non_tensor_batch.update({k: np.array(v) for k, v in reward_extra_infos_dict.items()})
+
+                        # Exp 5: Hint System — detect all-failure groups and trigger hint generation
+                        if self.hint_generator is not None and self.hint_curriculum is not None:
+                            self.hint_curriculum.step_forward()
+                            self.hint_generator.set_step(self.global_steps)
+                            # Detect per-group failures using uid and reward_tensor
+                            if "uid" in batch.non_tensor_batch:
+                                uids = batch.non_tensor_batch["uid"]
+                                reward_scores = reward_tensor.sum(dim=-1)  # scalar per sample
+                                unique_uids = {}
+                                for i, uid in enumerate(uids):
+                                    unique_uids.setdefault(uid, []).append(i)
+                                # For each uid group, check if all rollouts failed
+                                for uid, indices in unique_uids.items():
+                                    all_failed = all(reward_scores[i] <= 0.0 for i in indices)
+                                    if all_failed and len(indices) > 0:
+                                        task_id = None
+                                        if "extra_info" in batch.non_tensor_batch:
+                                            extra_infos = batch.non_tensor_batch["extra_info"]
+                                            for i in indices:
+                                                ei = extra_infos[i]
+                                                if isinstance(ei, dict):
+                                                    task_id = ei.get("interaction_kwargs", {}).get("task_id")
+                                                    break
+                                        if task_id is not None:
+                                            self.hint_generator.mark_failure(task_id)
+                                    else:
+                                        # At least one success: reset latch
+                                        task_id = None
+                                        if "extra_info" in batch.non_tensor_batch:
+                                            extra_infos = batch.non_tensor_batch["extra_info"]
+                                            for i in indices:
+                                                ei = extra_infos[i]
+                                                if isinstance(ei, dict):
+                                                    task_id = ei.get("interaction_kwargs", {}).get("task_id")
+                                                    break
+                                        if task_id is not None:
+                                            self.hint_generator.mark_success(task_id)
 
                         # compute rewards. apply_kl_penalty if available
                         if self.config.algorithm.use_kl_in_reward:

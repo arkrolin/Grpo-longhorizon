@@ -595,6 +595,20 @@ class AgentLoopWorkerBase:
         if conditional_prm_process is not None:
             non_tensor_batch["process_score"] = conditional_prm_process
 
+        # think_mask: per-token 1=reasoning, 0=tool_call tokens
+        # Pad/truncate each sample's think_mask to response_length, stack into tensor
+        response_length_max = response_ids.size(1)
+        think_masks = []
+        for input_item in inputs:
+            tm = input_item.extra_fields.get("think_mask", [])
+            if len(tm) < response_length_max:
+                tm = tm + [0] * (response_length_max - len(tm))
+            else:
+                tm = tm[:response_length_max]
+            think_masks.append(tm)
+        think_mask_tensor = torch.tensor(think_masks, dtype=torch.float32)  # [bsz, response_length]
+        batch["think_mask"] = think_mask_tensor
+
         # add reward_extra_info to non_tensor_batch
         reward_extra_infos = [input.extra_fields.get("reward_extra_info", {}) for input in inputs]
         reward_extra_keys = list(reward_extra_infos[0].keys())

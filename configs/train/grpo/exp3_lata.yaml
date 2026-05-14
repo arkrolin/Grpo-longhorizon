@@ -1,0 +1,18 @@
+# @package _global_
+# Exp 3: loss_agg_mode + LATA (Length-Aware Turn-weighted Advantage)
+# 替代默认 token-mean loss aggregation, 修复长序列 bias
+#
+# Overrides vanilla_grpo.yaml with:
+#   - adv_estimator: grpo_lata (turn-discount + sqrt(L) normalization)
+#   - loss_agg_mode: seq-mean-token-mean (每条轨迹等权重贡献梯度)
+#
+# 子实验:
+#   3a: 仅 loss_agg_mode: seq-mean-token-mean (注释掉 adv_estimator 行)
+#   3b: 仅 adv_estimator: grpo_lata (注释掉 loss_agg_mode 行)
+#   3c: 两者都启用
+algorithm:
+  adv_estimator: grpo_lata
+
+actor_rollout_ref:
+  actor:
+    loss_agg_mode: seq-mean-token-mean

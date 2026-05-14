@@ -1,0 +1,27 @@
+# @package _global_
+# Exp 6: Combined — 同时启用所有 5 个实验特性
+# - think_weighted advantage (Exp 1)
+# - PRM + anti-hacking (Exp 2)
+# - loss_agg_mode seq-mean-token-mean (Exp 3)
+# - entropy_coeff 0.001 (Exp 4)
+# - hint system with curriculum (Exp 5)
+#
+# 注意: 同时启用 think_weighted 和 LATA 两种 advantage estimator 互斥,
+# 本配置使用 think_weighted。如需 LATA, 将 adv_estimator 改为 grpo_lata。
+algorithm:
+  adv_estimator: grpo_think_weighted
+  think_weight: 1.0
+  hint_system:
+    enable: True
+    total_steps: 300
+    generator:
+      base_url: "http://localhost:8001/v1"
+      model: "Qwen/Qwen2.5-72B-Instruct-AWQ"
+
+actor_rollout_ref:
+  actor:
+    loss_agg_mode: seq-mean-token-mean
+    entropy_coeff: 0.001
+  rollout:
+    multi_turn:
+      interaction_config_path: configs/interaction_config/tau_bench_airline_prm.yaml

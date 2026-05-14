@@ -1,0 +1,10 @@
+# @package _global_
+# Exp 1: Early think token higher weight
+# 给 reasoning token 更高的 advantage 权重,保护推理不被长 tool_call 序列稀释
+#
+# Overrides vanilla_grpo.yaml with:
+#   - adv_estimator: grpo_think_weighted (新建的 advantage estimator)
+#   - think_weight: 1.0 (think tokens 获得 2x advantage)
+algorithm:
+  adv_estimator: grpo_think_weighted
+  think_weight: 1.0

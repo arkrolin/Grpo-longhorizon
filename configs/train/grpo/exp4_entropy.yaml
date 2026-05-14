@@ -1,0 +1,14 @@
+# @package _global_
+# Exp 4: Entropy Regularization
+# 添加 entropy bonus 鼓励探索,缓解 group reward saturation
+# vanilla config 已启用 use_kl_loss + low_var_kl, 本实验仅加 entropy_coeff
+#
+# Overrides vanilla_grpo.yaml with:
+#   - entropy_coeff: 0.001 (中等探索强度)
+#
+# 调参建议:
+#   - 不稳定: 降到 0.0001
+#   - 探索不足 (actor/entropy < 0.5): 升到 0.01
+actor_rollout_ref:
+  actor:
+    entropy_coeff: 0.001

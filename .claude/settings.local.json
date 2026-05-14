@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python src/envs/tests/test_reward_design.py)",
+      "Bash(PYTHONPATH=\"E:\\\\test\\\\agentic-grpo\\\\Grpo-longhorizon\" python src/envs/tests/test_reward_design.py)"
+    ]
+  }
+}

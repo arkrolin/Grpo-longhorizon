@@ -82,6 +82,9 @@ class AgentData:
         # Temporary state for tool calls
         self.tool_calls: list[FunctionCall] = []
 
+        # Think mask: per-token 1=reasoning, 0=tool_call tokens
+        self.think_mask: list[int] = []
+
 
 @register("tool_agent")
 class ToolAgentLoop(AgentLoopBase):
@@ -204,12 +207,15 @@ class ToolAgentLoop(AgentLoopBase):
             metrics=agent_data.metrics,
             extra_fields={},
         )
+        # Truncate think_mask to response_length
+        think_mask = agent_data.think_mask[: self.response_length]
         output.extra_fields.update({
             "turn_scores": agent_data.turn_scores,
             "tool_rewards": agent_data.tool_rewards,
             "reasoning_tokens_per_turn": agent_data.reasoning_tokens_per_turn,
             "total_tool_calls": agent_data.total_tool_calls,
             "total_errors": agent_data.total_errors,
+            "think_mask": think_mask,
         })
         if conditional_prm_info:
             output.extra_fields.update(conditional_prm_info)
@@ -217,6 +223,13 @@ class ToolAgentLoop(AgentLoopBase):
 
     async def _handle_pending_state(self, agent_data: AgentData, sampling_params: dict[str, Any]) -> AgentState:
         """Handle the pending state: prepare the prompt and start generation."""
+        # Exp 5: Inject hint from interaction_kwargs as [HINT] system message
+        hint_text = agent_data.interaction_kwargs.get("hint_text", "")
+        if hint_text:
+            agent_data.messages = [
+                {"role": "system", "content": f"[HINT] {hint_text}"}
+            ] + list(agent_data.messages)
+
         if self.processor is not None:
             raw_prompt = await self.loop.run_in_executor(
                 None,
@@ -282,8 +295,23 @@ class ToolAgentLoop(AgentLoopBase):
             )
             add_messages.append({"role": "assistant", "content": assistant_message})
             agent_data.messages.extend(add_messages)
-            # [W5] 记录每轮 assistant content 的 token 数，用于监控 reasoning 退化
-            agent_data.reasoning_tokens_per_turn.append(len(agent_data.response_ids))
+            # 计算实际 reasoning token 数(不含 tool_call 标记)，用于 think_mask
+            if agent_data.tool_calls:
+                tc_pos = assistant_message.find("<tool_call>")
+                if tc_pos >= 0:
+                    reasoning_text = assistant_message[:tc_pos]
+                    reasoning_ids = await self.loop.run_in_executor(
+                        None, lambda: self.tokenizer.encode(reasoning_text, add_special_tokens=False)
+                    )
+                    reasoning_token_count = len(reasoning_ids)
+                else:
+                    reasoning_token_count = len(agent_data.response_ids)
+            else:
+                reasoning_token_count = len(agent_data.response_ids)
+            agent_data.reasoning_tokens_per_turn.append(reasoning_token_count)
+            # 构建当前 turn 的 think_mask: 1=reasoning, 0=tool_call tokens
+            turn_think_mask = [1] * reasoning_token_count + [0] * (len(agent_data.response_ids) - reasoning_token_count)
+            agent_data.think_mask.extend(turn_think_mask)
             # [W5 PRM-Lite] 记录当前 turn 的 assistant content，供 tool.execute 读取
             if agent_data.tool_calls:
                 record_assistant_content(assistant_message)

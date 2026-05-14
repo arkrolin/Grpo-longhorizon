@@ -1,0 +1,14 @@
+# @package _global_
+# Exp 5: Hint System with Curriculum
+# 当 group 内所有 rollout 失败时, 72B user model 生成 Hint 加入 prompt
+# Curriculum: hint 触发概率从 1.0 线性衰减到 0.0 (300 step 内)
+#
+# Overrides vanilla_grpo.yaml with:
+#   - hint_system: enabled with linear curriculum decay
+algorithm:
+  hint_system:
+    enable: True
+    total_steps: 300
+    generator:
+      base_url: "http://localhost:8001/v1"
+      model: "Qwen/Qwen2.5-72B-Instruct-AWQ"

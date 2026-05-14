@@ -1,0 +1,10 @@
+# @package _global_
+# Exp 2: PRM + Anti-Hacking Rules
+# 引入 process reward (PRM-Lite v4-optimal) 对抗 14 种 hacking 模式
+#
+# Overrides vanilla_grpo.yaml with:
+#   - interaction_config_path 指向 prm reward mode
+actor_rollout_ref:
+  rollout:
+    multi_turn:
+      interaction_config_path: configs/interaction_config/tau_bench_airline_prm.yaml

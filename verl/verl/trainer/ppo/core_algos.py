@@ -106,6 +106,7 @@ class AdvantageEstimator(str, Enum):
     GPG = "gpg"
     RLOO_VECTORIZED = "rloo_vectorized"
     GRPO_VECTORIZED = "grpo_vectorized"
+    GRPO_THINK_WEIGHTED = "grpo_think_weighted"
 
 
 ADV_ESTIMATOR_REGISTRY: dict[str, Any] = {}
@@ -508,6 +509,69 @@ def compute_grpo_vectorized_outcome_advantage(
             scalars = scores - mean_g[g]
         advantages = scalars.unsqueeze(-1) * response_mask
         return advantages, advantages
+
+
+@register_adv_est(AdvantageEstimator.GRPO_THINK_WEIGHTED)
+def compute_grpo_think_weighted_advantage(
+    token_level_rewards: torch.Tensor,
+    response_mask: torch.Tensor,
+    index: np.ndarray,
+    epsilon: float = 1e-6,
+    norm_adv_by_std_in_grpo: bool = True,
+    config: Optional[AlgoConfig] = None,
+    think_mask: Optional[torch.Tensor] = None,
+    think_weight: float = 1.0,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Think-weighted GRPO advantage: give higher gradient weight to reasoning tokens
+    compared to tool_call tokens. This protects reasoning behavior from being diluted
+    by long tool_call sequences in multi-turn conversations.
+
+    think_mask: (bs, response_length), 1=reasoning token, 0=tool_call token.
+    think_weight: multiplier for think tokens. Default 1.0 means think tokens get
+                  2x the advantage of non-think tokens.
+
+    When think_mask is None (e.g. during validation), falls back to standard GRPO.
+    """
+    # Step 1: standard GRPO group-normalized advantage
+    scores = token_level_rewards.sum(dim=-1)  # (bs,)
+    id2score = defaultdict(list)
+    id2mean = {}
+    id2std = {}
+
+    with torch.no_grad():
+        bsz = scores.shape[0]
+        for i in range(bsz):
+            id2score[index[i]].append(scores[i])
+        for idx_val in id2score:
+            if len(id2score[idx_val]) == 1:
+                id2mean[idx_val] = torch.tensor(0.0)
+                id2std[idx_val] = torch.tensor(1.0)
+            elif len(id2score[idx_val]) > 1:
+                scores_tensor = torch.stack(id2score[idx_val])
+                id2mean[idx_val] = torch.mean(scores_tensor)
+                id2std[idx_val] = torch.std(scores_tensor)
+            else:
+                raise ValueError(f"no score in prompt index: {idx_val}")
+        for i in range(bsz):
+            if norm_adv_by_std_in_grpo:
+                scores[i] = (scores[i] - id2mean[index[i]]) / (id2std[index[i]] + epsilon)
+            else:
+                scores[i] = scores[i] - id2mean[index[i]]
+
+        # Step 2: apply think mask weighting
+        if think_mask is not None and think_mask.any():
+            # weighted_mask = 1.0 + think_weight * think_mask
+            # Re-normalize so mean weight across active tokens = 1.0
+            weighted_mask = response_mask.float() * (1.0 + think_weight * think_mask.float())
+            mean_w = weighted_mask.sum() / response_mask.float().sum().clamp(min=1)
+            weighted_mask = weighted_mask / mean_w.clamp(min=epsilon)
+        else:
+            weighted_mask = response_mask.float()
+
+        scores = scores.unsqueeze(-1) * weighted_mask
+
+    return scores, scores
 
 
 @register_adv_est(AdvantageEstimator.GRPO_PASSK)  # or simply: @register_adv_est("grpo_passk")
