@@ -1,0 +1,28 @@
+# Baseline 评测配置
+# 评测 Qwen2.5-7B-Instruct (base, 未训练) 在 tau-bench airline 上的表现
+# User simulator: Qwen2.5-72B-Instruct-AWQ @ localhost:8001
+
+env:
+  name: "airline"
+  user_strategy: "llm"
+  user_model: "Qwen/Qwen2.5-72B-Instruct-AWQ"
+  user_provider: "openai"
+  user_base_url: "http://localhost:8001/v1"
+  task_split: "test"
+
+policy:
+  model_name: "Qwen/Qwen2.5-7B-Instruct"
+  base_url: "http://localhost:8000/v1"
+  api_key: "EMPTY"
+  temperature: 0.7
+  top_p: 0.9
+  max_tokens: 4096
+
+eval:
+  num_tasks: 50
+  num_samples_per_task: 4
+  max_turns: 30
+  num_workers: 4
+
+output:
+  dir: "experiments/baseline_airline_72B_user"

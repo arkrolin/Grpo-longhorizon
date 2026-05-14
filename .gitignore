@@ -1,0 +1,40 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# 模型文件
+models/
+
+# 实验数据
+experiments/*
+!experiments/.gitkeep
+
+# Hydra 输出
+outputs/
+multirun/
+
+# 虚拟环境
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 环境变量
+.env
+.env.local
+
+# SwanLab
+swanlog/
+
+# 系统文件
+.DS_Store
+Thumbs.db
